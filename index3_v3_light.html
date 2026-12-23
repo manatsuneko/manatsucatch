@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>茉夏でキャッチ！</title>
+<meta property="og:title" content="茉夏でキャッチ！">
+<meta property="og:description" content="落ちてくるアイテムをキャッチ！うなぎは高得点、虫と唐辛子は避けてね。">
+<meta property="og:url" content="https://manatsuneko.github.io/manatsucatch/index3_v3_light.html">
+<meta property="og:image" content="https://manatsuneko.github.io/manatsucatch/thumbnail_v2.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://manatsuneko.github.io/manatsucatch/thumbnail_v2.png">
+<meta property="og:type" content="website">
+
+<meta name="twitter:title" content="茉夏でキャッチ！">
+<meta name="twitter:description" content="落ちてくるアイテムをキャッチ！うなぎは高得点、虫と唐辛子は避けてね。">
+<style>
+:root{--lav:#b9b1f1;--deep:#51427d;--pink:#f29ac5;--cream:#fff7ed}
+*{box-sizing:border-box}body{margin:0;background:#e9e4ff;color:var(--deep);font-family:system-ui,"Yu Gothic",sans-serif;display:flex;justify-content:center;min-height:100vh}
+main{width:min(100%,480px);padding:12px}
+header{text-align:center;margin:3px 0 8px;line-height:0}#titleLogo{display:block;width:100%;height:auto;max-height:76px;object-fit:contain;image-rendering:pixelated}
+#game{position:relative;width:100%;aspect-ratio:9/16;border:5px solid #fff;border-radius:18px;overflow:hidden;background:#6d5ac0;box-shadow:0 5px 0 #8b7dc4;image-rendering:pixelated}
+canvas{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#66558b99;text-align:center;padding:20px}
+.panel{background:#fff4ff;border:4px solid #fff;border-radius:18px;padding:18px;box-shadow:0 5px 0 #8b7dc4;width:100%}
+.panel h2{margin:0 0 10px;font-size:27px}.panel p{font-weight:700;line-height:1.7}
+.result{background:linear-gradient(180deg,#fff7ff,#e8e2ff);border-color:#fff;box-shadow:0 0 0 3px #b7a5ef,0 6px 0 #8b7dc4;padding:20px 14px}.result-kicker{font:900 14px monospace;color:#a36cc7;letter-spacing:2px;margin-bottom:7px}.result-score{font:900 48px monospace;color:#51427d;text-shadow:2px 2px #d8c8ff;margin:8px 0}.result-score small{font-size:15px}.result-rank{font-size:18px;color:#d05c9c;margin:8px 0}.result-note{font-size:12px;color:#8a7ba8;margin:10px 0 15px}
+button{border:3px solid #fff;background:#f29ac5;color:#fff;font-weight:900;font-size:20px;padding:12px 24px;border-radius:14px;box-shadow:0 4px 0 #9d659d;cursor:pointer}
+#controls{display:flex;gap:12px;margin:12px 0;justify-content:space-between}
+#controls button{width:50%;background:#9d91df;font-size:28px;touch-action:none}
+.hint{text-align:center;font-size:12px;font-weight:700;margin:6px}
+</style>
+</head>
+<body><main>
+<header><img id="titleLogo" alt="茉夏でキャッチ！" src="./asset_1.png"></header>
+<div id="game"><canvas id="c" width="360" height="640"></canvas>
+<div id="overlay"><div class="panel"><h2>茉夏でキャッチ！</h2><p>落ちてくるアイテムをキャッチ！<br>うなぎは高得点、虫と唐辛子は避けてね。<br>マイクを取ると5秒間スコア2倍！</p><button id="start">ゲームスタート</button></div></div>
+</div>
+<div id="controls"><button id="left">◀</button><button id="right">▶</button></div>
+<div class="hint">画面を左右にスワイプ／ボタンで移動 • 30秒</div>
+</main>
+<script>
+const c=document.getElementById('c'),ctx=c.getContext('2d'),overlay=document.getElementById('overlay');
+ctx.imageSmoothingEnabled=false;
+let running=false,score=0,time=30,bonus=0,playerX=180,items=[],last=0,spawn=0,flash='',flashT=0,expr='normal',loopToken=0,micSpawned=false;
+const types=[
+ {name:'unagi',sprite:'unagi',points:10,good:true},
+ {name:'cat',sprite:'cat',points:5,good:true},
+ {name:'sun',sprite:'sun',points:3,good:true},
+ {name:'mic',sprite:'mic',points:0,mic:true},
+ {name:'bug',sprite:'bug',points:-5,good:false},
+ {name:'chili',sprite:'chili',points:-5,good:false}
+];
+const itemImg_unagi=new Image();itemImg_unagi.src='./asset_2.png';
+const itemImg_cat=new Image();itemImg_cat.src='./asset_3.png';
+const itemImg_sun=new Image();itemImg_sun.src='./asset_4.png';
+const itemImg_mic=new Image();itemImg_mic.src='./asset_5.png';
+const itemImg_bug=new Image();itemImg_bug.src='./asset_6.png';
+const itemImg_chili=new Image();itemImg_chili.src='./asset_7.png';
+const charImg=new Image();charImg.src='./asset_8.png';
+function drawCharacter(x,y,expression){
+ // Crop the matching chibi from the supplied five-expression reference sheet.
+ const crops={normal:[20,290,270,470],score:[305,290,285,470],high:[600,290,300,470],minus:[900,290,270,470],bonus:[1210,290,320,470]};
+ if(charImg.complete&&charImg.naturalWidth){let [sx,sy,sw,sh]=crops[expression]||crops.normal;const aspect=sw/sh;let dw=104,dh=dw/aspect;if(dh>130){dh=130;dw=dh*aspect;}ctx.drawImage(charImg,sx,sy,sw,sh,x-dw/2,y-dh+12,dw,dh);}
+ else {ctx.font='48px sans-serif';ctx.textAlign='center';ctx.fillText('👧🏻',x,y);}
+}
+const bgImg=new Image();
+bgImg.src='./asset_9.png';
+function drawBg(){
+ if(bgImg.complete && bgImg.naturalWidth) {
+  ctx.drawImage(bgImg,0,0,360,640);
+  ctx.fillStyle='rgba(238,232,255,0.42)';ctx.fillRect(0,0,360,640);
+}
+ else {ctx.fillStyle='#7162c8';ctx.fillRect(0,0,360,640);}
+ if(bonus>0){
+   ctx.fillStyle='rgba(92,35,150,0.34)';ctx.fillRect(0,0,360,640);
+   ctx.fillStyle='rgba(255,170,255,0.16)';
+   ctx.beginPath();ctx.moveTo(20,80);ctx.lineTo(130,500);ctx.lineTo(0,500);ctx.closePath();ctx.fill();
+   ctx.beginPath();ctx.moveTo(340,80);ctx.lineTo(230,500);ctx.lineTo(360,500);ctx.closePath();ctx.fill();
+   ctx.fillStyle='#f4b7ff';for(let x=16;x<350;x+=42){ctx.fillRect(x,76,4,4);ctx.fillRect(x+8,88,3,3);}
+ }
+}
+function draw(){
+ drawBg();
+ ctx.textAlign='left';ctx.font='bold 18px monospace';ctx.fillStyle='#ffffff';
+ ctx.fillText('SCORE '+score,12,28);ctx.fillText('TIME '+Math.max(0,Math.ceil(time)),245,28);
+ if(bonus>0){ctx.textAlign='center';ctx.font='bold 15px monospace';ctx.fillStyle='#fff';ctx.fillText('★ BONUS TIME ★',180,88);ctx.fillStyle='#f29ac5';ctx.fillRect(10,42,Math.min(340,340*bonus/5),8);ctx.fillStyle='#fff';ctx.font='bold 12px monospace';ctx.fillText('MIC BONUS x2!',12,65)}
+ 
+items.forEach(it=>{
+ const im=({unagi:itemImg_unagi,cat:itemImg_cat,sun:itemImg_sun,mic:itemImg_mic,bug:itemImg_bug,chili:itemImg_chili})[it.type.sprite];
+ if(im&&im.complete&&im.naturalWidth){
+   // Fit each sprite into a 50x50 box without changing its original aspect ratio.
+   const scale=Math.min(50/im.naturalWidth,50/im.naturalHeight);
+   const iw=im.naturalWidth*scale,ih=im.naturalHeight*scale;
+   ctx.save();
+   ctx.shadowColor='rgba(250,245,255,0.72)';ctx.shadowBlur=4;
+   ctx.drawImage(im,it.x-iw/2,it.y-ih/2,iw,ih);
+   ctx.restore();
+ }else{ctx.font='32px serif';ctx.textAlign='center';ctx.fillText('•',it.x,it.y)}
+});
+ drawCharacter(playerX,550,expr);
+ if(flashT>0){ctx.textAlign='center';ctx.font='bold 24px monospace';ctx.fillStyle=flash.startsWith('+')?'#fff3a5':'#ffdbed';ctx.strokeStyle='#51427d';ctx.lineWidth=3;ctx.strokeText(flash,180,130);ctx.fillText(flash,180,130)}
+}
+function spawnItem(){
+ if(items.length>=6)return;
+ let type;
+ // Ensure a microphone appears at least once in a round, by the halfway point.
+ if(!micSpawned && time<=18){type=types[3];micSpawned=true;}
+ else {
+   const r=Math.random();
+   if(r<.075 && !micSpawned){type=types[3];micSpawned=true;}
+   else if(r<.39){type=types[4+Math.floor(Math.random()*2)];}
+   else if(r<.64){type=types[1];}       // 猫：25%
+   else if(r<.89){type=types[2];}       // ひまわり：25%
+   else {type=types[0];}                // うな重：11%
+
+ }
+ items.push({type,x:28+Math.random()*304,y:-32,speed:100+Math.random()*45});
+}
+function update(dt){
+ time-=dt;if(bonus>0)bonus=Math.max(0,bonus-dt);
+ spawn-=dt;if(spawn<=0){spawn=Math.max(.34,.72-time*.008);spawnItem()}
+ const speedFactor=1+(30-time)/30*1.35;
+ items.forEach(it=>it.y+=it.speed*speedFactor*dt);
+ items=items.filter(it=>{if(Math.pow((it.x-playerX)/30,2)+Math.pow((it.y-490)/45,2)<=1){
+  if(it.type.mic){bonus=5;expr='bonus';flash='MIC BONUS!';}
+  else {const delta=it.type.points*(bonus>0?2:1);score+=delta;flash=(delta>0?'+':'')+delta;expr=delta<0?'minus':delta>=10?'high':'score';}
+  flashT=.75;return false;
+ }return it.y<670});
+ if(flashT>0){flashT-=dt;if(flashT<=0)expr=bonus>0?'bonus':'normal'}
+ if(bonus<=0&&expr==='bonus')expr='normal';
+ if(time<=0){time=0;running=false;draw();overlay.style.display='flex';overlay.innerHTML=`<div class="panel result"><div class="result-kicker">☆RESULT☆</div><div class="result-note" style="font-size:16px;font-weight:900;color:#51427d;margin:8px 0 2px">獲得茉夏ポイント</div><div class="result-score">${score}<small> POINT</small></div><p class="result-rank">${score>=120?'茉夏が大喜び！やったね！':score>=70?'ナイスキャッチ！':'もう一度チャレンジ！'}</p><div class="result-note">30秒間の結果</div><button id="shareX" style="background:#51427d;box-shadow:0 4px 0 #342953;margin:0 0 12px">𝕏でシェアする</button><br><button id="again">もう一度遊ぶ</button></div>`;document.getElementById('shareX').onclick=()=>{const text=`茉夏でキャッチ！に挑戦したよ🐈‍⬛🌻\n獲得茉夏ポイント：${score} POINT\nみんなも遊んでみてね！`;const url=location.href;window.open('https://twitter.com/intent/tweet?text='+encodeURIComponent(text)+'&url='+encodeURIComponent(url),'_blank','noopener,noreferrer')};document.getElementById('again').onclick=startGame}
+}
+function loop(ts,token){
+ if(!running || token!==loopToken)return;
+ let dt=(ts-last)/1000;
+ if(!Number.isFinite(dt)||dt<0)dt=0;
+ // Clamp elapsed time after mobile tab suspension so one giant update cannot break gameplay.
+ dt=Math.min(.05,dt); last=ts;
+ try { update(dt); draw(); }
+ catch(err){ running=false; overlay.style.display='flex'; overlay.innerHTML='<div class="panel"><h2>ゲームを再開できませんでした</h2><p>一度リロードして再挑戦してください。</p><button onclick="location.reload()">リロード</button></div>'; console.error(err); return; }
+ if(running)requestAnimationFrame(next=>loop(next,token));
+}
+function startGame(){loopToken++;score=0;time=30;bonus=0;playerX=180;items=[];micSpawned=false;spawn=.3;expr='normal';flashT=0;running=true;overlay.style.display='none';last=performance.now();const token=loopToken;requestAnimationFrame(ts=>loop(ts,token));}
+document.getElementById('start').onclick=startGame;
+let left=false,right=false;
+function move(){if(left)playerX=Math.max(45,playerX-5);if(right)playerX=Math.min(315,playerX+5)}
+['left','right'].forEach(id=>{const el=document.getElementById(id),isL=id==='left';el.addEventListener('pointerdown',e=>{e.preventDefault();if(isL)left=true;else right=true});['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>{if(isL)left=false;else right=false}))});
+setInterval(()=>{if(running)move()},16);
+let touchX=null;c.addEventListener('pointerdown',e=>{if(e.target===c)touchX=e.offsetX});c.addEventListener('pointermove',e=>{if(touchX!==null&&e.buttons){const rect=c.getBoundingClientRect();playerX=Math.max(45,Math.min(315,(e.clientX-rect.left)/rect.width*360));}});
+c.addEventListener('pointerup',()=>touchX=null);c.addEventListener('pointercancel',()=>touchX=null);
+draw();
+</script></body></html>
